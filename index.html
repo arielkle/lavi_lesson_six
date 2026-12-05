@@ -209,6 +209,8 @@ table.pt thead th{background:var(--sunk);font-size:13px;color:var(--muted)}
 table.pt tr:last-child td{border-bottom:0}
 .copied{background:var(--accent-soft);border-inline-start:4px solid var(--good);border-radius:10px;padding:12px 16px;font-size:16px}
 .copied b{color:var(--good)}
+.must{border-inline-start:4px solid var(--accent);background:var(--accent-soft);border-radius:10px;padding:12px 16px;font-size:15.5px}
+.must b{color:var(--accent)}
 .fallback{width:100%;min-height:150px;font-size:13px;background:var(--sunk)}
 
 /* nav */
@@ -281,9 +283,10 @@ table.pt tr:last-child td{border-bottom:0}
   <p class="nowyou">עכשיו אתם</p>
   <div class="block">
    <label class="lbl" for="pasted">הדביקו את המסלול מהמשימה של שיעור 5 (או של שיעור 4)</label>
-   <p class="hint">העתיקו את המסלול מהמסמך שהגשתם, הדביקו אותו כאן ולחצו ״מילוי אוטומטי״. אפשר להדביק גם תשובה של בינה מלאכותית, כולל טבלאות. אפשר גם למלא או לתקן את השדות שלמטה ידנית.</p>
+   <p class="must"><b>חשוב:</b> הדביקו כאן את הטקסט שהעתקתם בכפתור ״העתקת המסלול המשודרג״ באפליקציה של שיעור 5, והגשתם ב־Classroom במשימה ״המסלול המשודרג שלי״. אפשר גם את הטקסט משיעור 4. המילוי האוטומטי מזהה רק את הטקסטים האלה. טקסט אחר, למשל תשובה של בינה מלאכותית, לא יזוהה.</p>
+   <p class="hint">פתחו את ההגשה שלכם ב־Classroom, העתיקו את כל הטקסט, הדביקו אותו כאן ולחצו ״מילוי אוטומטי״. אפשר גם למלא או לתקן את השדות שלמטה ידנית.</p>
    <textarea id="pasted" maxlength="10000" style="min-height:110px" placeholder="המסלול המשודרג שלי…"></textarea>
-   <div class="row-btns"><button class="btn primary small" id="parseBtn">מילוי אוטומטי מהטקסט</button><button class="btn small" id="exampleBtn">אין לי מסלול: טעינת הדוגמה מהיסטוריה</button><button class="btn small" id="fmtBtn">הטקסט לא זוהה? פרומפט לסידור הטקסט</button></div>
+   <div class="row-btns"><button class="btn primary small" id="parseBtn">מילוי אוטומטי מהטקסט</button><button class="btn small" id="exampleBtn">אין לי מסלול: טעינת הדוגמה מהיסטוריה</button></div>
    <p class="fb" id="parseFb" hidden aria-live="polite"></p>
   </div>
   <hr class="divider">
@@ -620,107 +623,30 @@ function applyPath(p,label){
  sane();save();loadFields();renderGrade();renderStages();renderCrits();renderCompStage();
  const parts=[];if(p.goal)parts.push('מטרה');if(p.stages&&p.stages.length)parts.push(p.stages.length+' שלבים');if(p.crits&&p.crits.length)parts.push(p.crits.length+' מדדים');if(p.topic)parts.push('נושא');if(p.difficulty)parts.push('קושי צפוי');
  const fb=$('#parseFb');fb.hidden=false;
- fb.innerHTML=parts.length?'<b>✓ '+esc(label)+'</b> מולאו: '+parts.join(', ')+'. בדקו את השדות ותקנו אם צריך.':'<b class="diff">לא הצלחנו לזהות את מבנה הטקסט.</b> לחצו ״פרומפט לסידור הטקסט״: הבינה תסדר את הטקסט בפורמט שהאפליקציה מזהה. אפשר גם למלא את השדות ידנית. אפשר להעתיק אליהם חלקים מהטקסט שהדבקתם.'}
-/* Reads a learning-path plan pasted from an AI chat (Markdown tables, bold labels, headings),
-   from Google Docs, or from the copy buttons of lessons 4–6. Returns every field it can find. */
-function parsePlanText(txt){
- const GRADE_RX=[[2,/(?:^|[^א-ת])(?:י״ב|י"ב|י'ב|יב|12)(?![א-ת0-9])/],[1,/(?:^|[^א-ת])(?:י״א|י"א|י'א|יא|11)(?![א-ת0-9])/],[0,/(?:^|[^א-ת])(?:י׳|י'|י|10)(?![א-ת0-9"״'])/]];
- const gradeOf=v=>{for(const [k,rx] of GRADE_RX)if(rx.test(v))return k;return null};
- const strip=l=>l.replace(/[‎‏‪-‮]/g,'').replace(/\*\*|__/g,'').replace(/`/g,'').replace(/^\s*>+\s*/,'').replace(/^\s*#{1,6}\s*/,'').replace(/^\s*[-*•●◦▪✓✔]\s+/,'').replace(/\s+/g,' ').trim();
- const dash=v=>/^[—–\-]*$/.test(v)?'':v;
- const p={stages:[],crits:[],choice:[],support:[],challenge:[],prompt:[]};
- let mode='',si=0,cur=null,colmap=null,tableRow=0,stageGoal=new Map();
- const stageAt=(idx,name,doing)=>{while(p.stages.length<idx)p.stages.push({name:'',doing:'',activity:'',mile:'',cp:''});
-  if(!p.stages[idx])p.stages[idx]={name:'',doing:'',activity:'',mile:'',cp:''};const s=p.stages[idx];if(name)s.name=name;if(doing)s.doing=doing;cur=s;si=idx+1;mode='stages';return s};
- const cleanName=n=>{n=strip(n).replace(/^\d+\s*[.)]\s*/,'').replace(/^שלב\s*\d*\s*[:.\-–]?\s*/,'');return n.length>70?n.split(/\s[–-]\s|:/)[0].trim():n};
- const ORD={'א':0,'ב':1,'ג':2,'ד':3,'ה':4,'ראשון':0,'שני':1,'שלישי':2,'רביעי':3,'חמישי':4};
- const F={
-  name:/^שם (?:ה)?שלב/, activity:/^(?:איזו )?פעילות/, mile:/^(?:מהי )?(?:אבן (?:ה)?דרך|תוצר (?:ה)?ביניים)/,
-  cp:/^(?:נקודת (?:ה)?בקרה|בדיקה עצמית|שאלת (?:ה)?בדיקה|(?:כיצד|איך) (?:ה)?תלמיד(?:ים)? (?:י?בדק|בודק)|(?:כיצד|איך) (?:יבדקו|בודקים)|בקרה)/,
-  doing:/^(?:מה )?(?:ה)?תלמיד(?:ים)? (?:עוש|נדרש|יעש|מבצע)|^מה עושים|^פעולת? (?:ה)?תלמיד|^פעולה|^מה התלמיד/,
-  sgoal:/^מטרת (?:ה)?שלב|^מטרה$/};
- const TOP={topic:/^נושא(?: (?:ה)?(?:למידה|יחידה|מסלול))?$/,subject:/^(?:תחום (?:ה)?דעת|מקצוע)$/,grade:/^(?:שכבת (?:ה)?גיל|שכבה|כיתה)$/,
-  goal:/^מטרת (?:ה)?(?:תוכן|למידה|יחידה|מסלול)(?: (?:ה)?משותפת)?$|^מטרה מרכזית$/,skill:/^מטרת (?:ה)?מיומנות/,difficulty:/^(?:ה)?קושי(?: (?:ה)?(?:צפוי|אפשרי))?(?: של התלמיד)?$/,
-  duration:/^משך/};
- const SEC=[['stages',/שלבי (?:ה)?מסלול|^(?:ה)?מסלול(?: (?:ה)?למידה)?(?: המוצע)?$|^שלבים$|מבנה המסלול|^שלבי (?:ה)?למידה/],['crits',/מדדי (?:ה)?הצלחה/],
-  ['choice',/לוח (?:ה)?בחירה|^חלופות|בחירה משמעותית/],['challenge',/^שכבה 2|^העמקה|^אתגר/],['support',/^שכבה 1|^תמיכ|פיגומים/],
-  ['stop',/^(?:השינוי|מה שיפרתי|רפלקציה|בדיקה פדגוגית|הערות|דברים (?:ש)?(?:כדאי|עליך|עליי)? ?לבדוק|שאלות לבדיקה|המלצות|סיכום)/]];
- const secOf=t=>{for(const [k,rx] of SEC)if(rx.test(t))return k;return null};
- const colKind=h=>{h=strip(h);if(/בקרה|בדיק|יבדק|בודק|התקדמ/.test(h))return 'cp';if(/אבן|ביניים/.test(h))return 'mile';if(/פעילות|חקר|חשיבה|בעי/.test(h))return 'activity';
-  if(/עוש|נדרש|פעול|מה התלמיד/.test(h))return 'doing';if(/^מטרת (?:ה)?שלב/.test(h))return 'sgoal';if(/שלב|שם/.test(h))return 'name';if(/תוצר/.test(h))return 'mile';return null};
- const cellsOf=raw=>{const r=raw.trim();if(r.includes('|')&&(r.match(/\|/g)||[]).length>=2){let c=r.replace(/^\|/,'').replace(/\|$/,'').split('|').map(x=>x.trim());return c}
-  if(r.includes('\t')){const c=r.split('\t').map(x=>x.trim());if(c.filter(Boolean).length>=2)return c}return null};
- const topKV=(label,val)=>{
-  if(TOP.topic.test(label)){const parts=val.split(' · ');if(parts[0]&&!p.topic)p.topic=strip(parts[0]);
-   parts.slice(1).forEach(x=>{x=x.trim();let s;if((s=x.match(/^תחום (?:ה)?דעת:\s*(.+)/)))p.subject=s[1];else if(/^כיתה/.test(x)){const g=gradeOf(x);if(g!=null)p.grade=g}else if(/^(בשלב|משך)/.test(x)){}else if(!p.subject)p.subject=x});return true}
-  if(TOP.subject.test(label)){if(val)p.subject=val;return true}
-  if(TOP.grade.test(label)){const g=gradeOf(val);if(g!=null)p.grade=g;return true}
-  if(TOP.goal.test(label)){if(val&&!p.goal)p.goal=val;else if(val)p.goal=val;return true}
-  if(TOP.skill.test(label)||TOP.duration.test(label))return true;
-  if(TOP.difficulty.test(label)){if(val)p.difficulty=val;if(mode==='support'&&val)p.support.push(label+': '+val);return true}
-  return false};
- const lines=String(txt||'').split(/\r?\n/);
- for(const raw of lines){
-  const plain=raw.replace(/[‎‏‪-‮]/g,'');
-  if(mode==='prompt'){if(/^\s*2\.\s*תיעוד הבדיקות/.test(plain)){mode='';continue}p.prompt.push(plain);continue}
-  if(/^\s*1\.\s*הפרומפט המשופר/.test(plain)){mode='prompt';continue}
-  const cells=cellsOf(plain);
-  if(cells){
-   if(cells.every(c=>/^:?-{2,}:?$/.test(c)||c===''))continue;
-   const kinds=cells.map(colKind);
-   if(!colmap&&kinds.filter(Boolean).length>=2){colmap=kinds;mode='stages';si=0;continue}
-   if(colmap){const row={};cells.forEach((c,i)=>{const k=colmap[i];const v=dash(strip(c));if(!k||!v)return;
-     if(k==='name'&&row.name&&/^\d+\.?$/.test(row.name)&&!/^\d+\.?$/.test(v)){row.num=row.name;row.name=v;return}if(!row[k])row[k]=v});
-    if(row.num&&row.name&&!/^\d/.test(row.name))row.name=row.num.replace('.','')+'. '+row.name;
-    if(Object.values(row).some(Boolean)){let idx=si;const m=(row.name||'').match(/^(\d+)/);if(m)idx=+m[1]-1;
-     const s=stageAt(idx,row.name?cleanName(row.name):'',row.doing||'');if(row.activity)s.activity=row.activity;if(row.mile)s.mile=row.mile;if(row.cp)s.cp=row.cp;if(row.sgoal)stageGoal.set(s,row.sgoal)}
-    continue}
-   if(cells.length===2){const l=strip(cells[0]).replace(/[:：]$/,''),v=dash(strip(cells[1]));if(topKV(l,v))continue}
-   if(mode==='choice'||mode==='support'||mode==='challenge'){tableRow++;if(tableRow>1){const line=cells.map(c=>dash(strip(c))).filter(Boolean).join(' – ');if(line)p[mode].push(line)}}
-   continue}
-  tableRow=0;
-  colmap=null;
-  const wasHeader=/^\s*#{1,6}\s/.test(plain)||/^\s*\*\*[^*]+\*\*\s*:?\s*$/.test(plain);
-  const t=strip(plain).replace(/^חלק [א-ה]['׳]?\s*[–\-:.]\s*/,'');if(!t)continue;
-  const kv=t.match(/^([^:：]{1,60})[:：]\s*(.*)$/);const label=kv?kv[1].trim():'',val=kv?dash(kv[2].trim()):'';
-  /* explicit "stage N" line */
-  let m=t.match(/^שלב\s*(\d+|[א-ה](?=['׳]|\s|:|\.|$)['׳]?|ראשון|שני|שלישי|רביעי|חמישי)\s*[:.)\-–—]?\s*(.*)$/);
-  if(m){const key=m[1].replace(/['׳]/g,'');const idx=/^\d+$/.test(key)?+key-1:(ORD[key]!=null?ORD[key]:si);let rest=m[2]||'',name=rest,doing='';
-   const c=rest.indexOf(': ');if(c>-1){name=rest.slice(0,c);doing=rest.slice(c+2)}stageAt(Math.max(0,Math.min(9,idx)),cleanName(name),dash(doing.trim()));continue}
-  /* top-level labels and sections */
-  if(kv&&topKV(label,val))continue;
-  if(wasHeader&&kv&&val&&!p.topic&&/מסלול|יחידה|נושא/.test(label)&&!secOf(val)){p.topic=val.split(/\s[–-]\s/)[0].trim();continue}
-  const sec=secOf(kv?label:t);
-  if(sec&&(wasHeader||(kv&&!val)||!kv||sec==='stop'||sec==='choice'||sec==='support'||sec==='challenge')&&!(mode==='stages'&&cur&&kv&&Object.values(F).some(rx=>rx.test(label)))){
-   if(sec==='stop'){mode='';continue}
-   mode=sec;if(sec==='stages'){si=0;cur=null}else if(sec==='crits')p.crits=[];else if(sec==='choice'){p.choice=[];if(val)p.choice.push(val)}
-   else if(sec==='support'){p.support=[];if(val)p.support.push(val)}else if(sec==='challenge'){p.challenge=[];if(val)p.challenge.push(val)}continue}
+ fb.innerHTML=parts.length?'<b>✓ '+esc(label)+'</b> מולאו: '+parts.join(', ')+'. בדקו את השדות ותקנו אם צריך.':'<b class="diff">הטקסט לא זוהה.</b> ודאו שהדבקתם את הטקסט שהעתקתם באפליקציה של שיעור 5 (או 4) והגשתם ב־Classroom, כפי שהוא ובלי שינויים. אפשר גם למלא את השדות ידנית.'}
+/* reads the plain-text formats that lessons 4 and 5 copy, and a Google Docs paste of them */
+function parsePath(txt){
+ const lines=String(txt).split(/\r?\n/).map(l=>l.replace(/‏|‎/g,'').trim()).filter(Boolean);
+ const p={stages:[],crits:[]};let mode='';
+ for(const l of lines){let m;
+  if((m=l.match(/^נושא:\s*(.+)$/))){const parts=m[1].split(' · ');p.topic=parts[0].trim();
+   parts.slice(1).forEach(x=>{x=x.trim();let s;if((s=x.match(/^תחום דעת:\s*(.+)/)))p.subject=s[1].trim();else if((s=x.match(/^כיתה\s*(.+)/))){const k=GRADES.indexOf(s[1].trim());if(k>-1)p.grade=k}else if(!/^משך/.test(x)&&!p.subject)p.subject=x});continue}
+  if((m=l.match(/^מטרת (?:התוכן|הלמידה)[^:]*:\s*(.+)$/))){p.goal=m[1].trim();mode='';continue}
+  if((m=l.match(/^הקושי הצפוי:\s*(.+)$/))){p.difficulty=m[1].trim();continue}
+  if(/^מטרת המיומנות/.test(l)){mode='';continue}
+  if(/^שלבי המסלול/.test(l)){mode='stages';continue}
+  if(/^מדדי (?:ה)?הצלחה/.test(l)){mode='crits';continue}
+  if(/^(לוח בחירה|שכבה|חלופה|השינוי המשמעותי|מה שיפרתי|הדרישה המשותפת|בשלב:|רפלקציה)/.test(l)){mode='';continue}
   if(mode==='stages'){
-   const num=t.match(/^(\d)\s*[.)]\s*(.+)$/);const body=num?num[2]:t;const bkv=body.match(/^([^:：]{1,60})[:：]\s*(.*)$/);
-   const bl=bkv?bkv[1].trim():'',bv=bkv?dash(bkv[2].trim()):'';
-   if(cur&&bkv&&F.name.test(bl)){if(bv)cur.name=cleanName(bv);continue}
-   if(cur&&bkv&&F.mile.test(bl)){if(bv)cur.mile=bv;continue}
-   if(cur&&bkv&&F.cp.test(bl)){if(bv)cur.cp=bv;continue}
-   if(cur&&bkv&&F.activity.test(bl)){if(bv)cur.activity=bv;continue}
-   if(cur&&bkv&&F.doing.test(bl)){if(bv)cur.doing=bv;continue}
-   if(cur&&bkv&&F.sgoal.test(bl)){if(bv)stageGoal.set(cur,bv);continue}
-   if(num){let name=num[2],doing='';const c=name.indexOf(': ');if(c>-1){doing=name.slice(c+2);name=name.slice(0,c)}stageAt(+num[1]-1,cleanName(name),dash(doing.trim()));continue}
+   if((m=l.match(/^(\d)\.\s*([^\t]+?)(?:\t+(.*))?$/))){let name=m[2].trim(),doing=(m[3]||'').split('\t')[0].trim();
+    const c=name.indexOf(': ');if(c>-1&&!doing){doing=name.slice(c+2).trim();name=name.slice(0,c).trim()}
+    p.stages.push({name,doing});continue}
+   if((m=l.match(/^מה התלמיד עושה:\s*(.+)$/))&&p.stages.length){const v=m[1].trim();if(v!=='—')p.stages[p.stages.length-1].doing=v;continue}
    continue}
-  if(mode==='crits'){const c=t.replace(/^\d+\s*[.)]\s*/,'').trim();if(c&&!/^\(לא נכתבו\)$/.test(c))p.crits.push(c);continue}
-  if(mode==='choice'){p.choice.push(t);continue}
-  if(mode==='support'){if(!/^\(לא נכתבה\)$/.test(t))p.support.push(t);continue}
-  if(mode==='challenge'){if(!/^\(לא נכתבה\)$/.test(t))p.challenge.push(t);continue}
+  if(mode==='crits'){const c=l.replace(/^[•\-*●·]\s*/,'').trim();if(c&&!/^\(לא נכתבו\)$/.test(c))p.crits.push(c);continue}
  }
- p.stages.forEach(s=>{if(!s.doing&&stageGoal.get(s))s.doing=stageGoal.get(s)});
- const stages=p.stages.filter(s=>s.name||s.doing);
- const support=p.support.join('\n').trim(),challenge=p.challenge.join('\n').trim();
- return {subject:p.subject||'',grade:p.grade!=null?p.grade:null,topic:p.topic||'',goal:p.goal||'',difficulty:p.difficulty||'',stages,crits:p.crits,
-  choice:p.choice.join('\n').trim(),support:[support,challenge?'העמקה:\n'+challenge:''].filter(Boolean).join('\n'),companion:p.prompt.join('\n').trim()};
-}
-const FORMAT_PROMPT='סדר את התכנון שלמטה בדיוק בפורמט הקבוע הזה. כתוב טקסט רגיל, בלי טבלאות, בלי כוכביות ובלי סימני #. אל תוסיף תוכן חדש: אם פרט חסר, השאר את השורה ריקה אחרי הנקודתיים.\n\nנושא:\nתחום דעת:\nכיתה:\nמטרת הלמידה:\nהקושי הצפוי:\nשלבי המסלול:\n1. [שם השלב]: [מה התלמיד עושה]\nאבן דרך:\nנקודת בקרה:\n2. [שם השלב]: [מה התלמיד עושה]\nאבן דרך:\nנקודת בקרה:\n3. [שם השלב]: [מה התלמיד עושה]\nאבן דרך:\nנקודת בקרה:\nמדדי הצלחה:\n• \nלוח בחירה:\nשכבה 1 · תמיכה:\nשכבה 2 · העמקה:\n\nהתכנון:\n[הדביקו כאן את הטקסט]';
-const parsePath=t=>{const r=parsePlanText(t);if(!r.subject)delete r.subject;return r};
+ return p}
 $('#parseBtn').addEventListener('click',()=>{if(!tr(S.pasted)){toast('הדביקו קודם את המסלול');$('#pasted').focus();return}applyPath(parsePath(S.pasted),'המסלול נטען מהטקסט.')});
-$('#fmtBtn').addEventListener('click',()=>copyText(FORMAT_PROMPT,'הפרומפט הועתק. הדביקו אותו בבינה, הוסיפו את הטקסט, והדביקו כאן את התשובה'));
 $('#exampleBtn').addEventListener('click',()=>applyPath(JSON.parse(JSON.stringify(EXAMPLE)),'הדוגמה נטענה.'));
 
 /* step 2 work: prompt builder */
