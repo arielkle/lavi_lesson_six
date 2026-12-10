@@ -642,6 +642,7 @@ function parsePath(txt){
     const c=name.indexOf(': ');if(c>-1&&!doing){doing=name.slice(c+2).trim();name=name.slice(0,c).trim()}
     p.stages.push({name,doing});continue}
    if((m=l.match(/^מה התלמיד עושה:\s*(.+)$/))&&p.stages.length){const v=m[1].trim();if(v!=='—')p.stages[p.stages.length-1].doing=v;continue}
+   if(!/^(שלב|מה התלמיד עושה|פעילות חקר|אבן דרך|נקודת בקרה)/.test(l)&&l.indexOf('\t')<0){const c=l.indexOf(': ');if(c>0&&c<=40){p.stages.push({name:l.slice(0,c).trim(),doing:l.slice(c+2).trim()});continue}}
    continue}
   if(mode==='crits'){const c=l.replace(/^[•\-*●·]\s*/,'').trim();if(c&&!/^\(לא נכתבו\)$/.test(c))p.crits.push(c);continue}
  }
